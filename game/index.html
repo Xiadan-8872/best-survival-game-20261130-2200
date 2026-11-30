@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cinderwild — Survive the Long Night</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: #10160f; font-family: "Trebuchet MS", Verdana, sans-serif; }
+  #game { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+  .panel { position: absolute; color: #f2ead8; text-shadow: 0 1px 2px rgba(0,0,0,.8);
+    user-select: none; pointer-events: none; }
+  #vitals { top: 12px; left: 12px; width: 250px; }
+  .bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .bar-label { width: 52px; font-size: 12px; font-weight: bold; letter-spacing: 1px; }
+  .bar { flex: 1; height: 14px; border: 2px solid rgba(0,0,0,.65); border-radius: 7px;
+    background: rgba(0,0,0,.55); overflow: hidden; }
+  .bar > div { height: 100%; transition: width .15s linear; }
+  #hp-fill { background: linear-gradient(#ff6b5e, #c22e1f); width: 100%; }
+  #hunger-fill { background: linear-gradient(#ffb347, #d97b16); width: 100%; }
+  .bar-num { width: 34px; font-size: 12px; text-align: right; }
+  #clock { top: 12px; left: 50%; transform: translateX(-50%); text-align: center; }
+  #day-label { font-size: 19px; font-weight: bold; letter-spacing: 2px; }
+  #phase-label { font-size: 13px; opacity: .9; }
+  #threat { top: 12px; right: 12px; text-align: right; font-size: 13px; }
+  #threat b { color: #ff8a7a; }
+  #hint { bottom: 118px; left: 50%; transform: translateX(-50%); font-size: 13px;
+    opacity: .85; text-align: center; }
+  #toast { bottom: 150px; left: 50%; transform: translateX(-50%); font-size: 16px;
+    font-weight: bold; color: #ffe9a8; opacity: 0; transition: opacity .3s; }
+  #inv { bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
+  .slot { width: 86px; padding: 6px 4px 5px; text-align: center; background: rgba(10,14,10,.72);
+    border: 2px solid #6b5b3e; border-radius: 8px; }
+  .slot .ico { font-size: 20px; line-height: 1; }
+  .slot .nm { font-size: 11px; letter-spacing: 1px; margin-top: 2px; }
+  .slot .ct { font-size: 15px; font-weight: bold; }
+  .slot.hot { border-color: #ffd76a; box-shadow: 0 0 8px rgba(255,215,106,.7); }
+  #build { bottom: 12px; right: 12px; text-align: right; font-size: 12px; line-height: 1.7; }
+  #build b { color: #ffd76a; }
+  #overlay { position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; color: #f2ead8;
+    background: radial-gradient(ellipse at center, rgba(16,24,14,.82), rgba(4,6,4,.96));
+    cursor: pointer; }
+  #overlay h1 { font-size: 52px; letter-spacing: 10px; margin: 0 0 6px; color: #ffb347;
+    text-shadow: 0 0 24px rgba(255,150,40,.55), 0 2px 0 #000; }
+  #overlay h2 { font-size: 17px; font-weight: normal; margin: 0 0 26px; opacity: .92; }
+  #overlay p { font-size: 14px; line-height: 1.9; margin: 0; opacity: .9; }
+  #overlay .go { font-size: 19px; color: #ffd76a; margin-top: 26px; font-weight: bold;
+    animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+  #overlay.hidden { display: none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="vitals" class="panel">
+  <div class="bar-row"><span class="bar-label">HEALTH</span>
+    <div class="bar"><div id="hp-fill"></div></div><span class="bar-num" id="hp-num">100</span></div>
+  <div class="bar-row"><span class="bar-label">HUNGER</span>
+    <div class="bar"><div id="hunger-fill"></div></div><span class="bar-num" id="hunger-num">100</span></div>
+  <div class="bar-row" style="margin-top:4px"><span class="bar-label" style="width:auto;font-size:12px" id="warm-label"></span></div>
+</div>
+
+<div id="clock" class="panel">
+  <div id="day-label">DAY 1</div>
+  <div id="phase-label">Morning</div>
+</div>
+
+<div id="threat" class="panel"></div>
+<div id="hint" class="panel">WASD move &nbsp;·&nbsp; Click to chop / gather / fight &nbsp;·&nbsp; E gather &nbsp;·&nbsp; Q eat berries &nbsp;·&nbsp; 1/2/3 build &nbsp;·&nbsp; R restart</div>
+<div id="toast" class="panel"></div>
+
+<div id="inv" class="panel">
+  <div class="slot" id="slot-wood"><div class="ico">🪵</div><div class="nm">WOOD</div><div class="ct" id="ct-wood">0</div></div>
+  <div class="slot" id="slot-stone"><div class="ico">🪨</div><div class="nm">STONE</div><div class="ct" id="ct-stone">0</div></div>
+  <div class="slot" id="slot-berry"><div class="ico">🫐</div><div class="nm">BERRIES</div><div class="ct" id="ct-berry">0</div></div>
+  <div class="slot" id="slot-fiber"><div class="ico">🌾</div><div class="nm">FIBER</div><div class="ct" id="ct-fiber">0</div></div>
+</div>
+
+<div id="build" class="panel">
+  <b>1</b> Campfire — 5🪵 3🪨 &nbsp; <b>2</b> Shelter — 8🪵 4🌾 &nbsp; <b>3</b> Spikes — 4🪵 2🪨<br>
+  Firelight keeps wolves away · Shelter heals
+</div>
+
+<div id="overlay">
+  <h1>CINDERWILD</h1>
+  <h2>Survive the long night in the ash-grey vale.</h2>
+  <p>Gather wood, stone, berries and fiber before dark.<br>
+  Build a campfire and a shelter. When the wolves come,<br>
+  stand in the firelight — or fight back with your axe.</p>
+  <p>Survive 3 nights to prove the vale is yours.</p>
+  <div class="go">CLICK TO BEGIN</div>
+</div>
+
+<script>
+'use strict';
+/* Cinderwild — an original top-down survival game, written for the
+   make.fun "best survival game" bounty. No libraries, no network, no
+   external assets: all art is drawn on canvas, all sound is synthesized
+   with WebAudio. */
+
+// ---------------------------------------------------------------- utils
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+const TAU = Math.PI * 2;
+
+// ---------------------------------------------------------------- audio
+// Every sound is synthesized; nothing is fetched. The context is created
+// on the first user gesture (browsers block audio before that).
+let AC = null;
+function audio() {
+  if (AC) return AC;
+  try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; }
+  return AC;
+}
+function tone(freq, dur, type, vol, slideTo) {
+  const ac = audio(); if (!ac) return;
+  const t = ac.currentTime;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur);
+  g.gain.setValueAtTime(vol || 0.12, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(ac.destination);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+function noiseBurst(dur, vol, freq) {
+  const ac = audio(); if (!ac) return;
+  const t = ac.currentTime;
+  const len = Math.max(1, Math.floor(ac.sampleRate * dur));
+  const buf = ac.createBuffer(1, len, ac.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const src = ac.createBufferSource(); src.buffer = buf;
+  const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq || 900;
+  const g = ac.createGain(); g.gain.setValueAtTime(vol || 0.15, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f); f.connect(g); g.connect(ac.destination);
+  src.start(t);
+}
+const sfx = {
+  chop()  { noiseBurst(0.08, 0.20, 700); tone(140, 0.07, 'triangle', 0.12, 70); },
+  rock()  { noiseBurst(0.06, 0.16, 1600); tone(220, 0.05, 'square', 0.05, 120); },
+  pickup(){ tone(660, 0.09, 'sine', 0.10, 990); },
+  eat()   { tone(300, 0.08, 'triangle', 0.12, 180); setTimeout(() => tone(260, 0.08, 'triangle', 0.10, 150), 110); },
+  hurt()  { tone(220, 0.22, 'sawtooth', 0.14, 70); noiseBurst(0.12, 0.10, 500); },
+  wolfDie(){ tone(500, 0.4, 'sawtooth', 0.10, 90); },
+  howl()  { tone(420, 1.1, 'sine', 0.07, 780); setTimeout(() => tone(780, 0.9, 'sine', 0.05, 520), 350); },
+  build() { noiseBurst(0.12, 0.18, 500); tone(110, 0.14, 'triangle', 0.14, 60); },
+  denied(){ tone(160, 0.16, 'square', 0.07, 110); },
+  dawn()  { [523, 659, 784].forEach((f, i) => setTimeout(() => tone(f, 0.35, 'sine', 0.09), i * 130)); },
+  night() { [392, 311, 233].forEach((f, i) => setTimeout(() => tone(f, 0.4, 'sine', 0.08), i * 150)); },
+  fire()  { noiseBurst(0.05, 0.05, 2400); },
+};
+
+// ---------------------------------------------------------------- world
+const WORLD_W = 2600, WORLD_H = 1800;
+const DAY_LEN = 240;            // seconds per full day/night cycle
+const params = new URLSearchParams(location.search);
+const SHOT = params.get('shot');           // day | dusk | night | dawn
+const SEED = parseInt(params.get('seed') || '7', 10) || 7;
+
+const state = {
+  started: false, over: false, won: false,
+  day: 1, time: 0.06,            // time: 0..1 across the cycle; 0 = dawn
+  frozen: false,                 // shot mode: render a fixed scene
+  hp: 100, hunger: 100,
+  inv: { wood: 0, stone: 0, berry: 0, fiber: 0 },
+  built: { fire: 0, shelter: 0, spikes: 0 },
+  kills: 0, nights: 0, gathered: 0,
+  shake: 0, banner: '',
+};
+
+const player = {
+  x: WORLD_W / 2, y: WORLD_H / 2, r: 16, speed: 185,
+  face: 0, moving: false, swing: 0, swingAng: 0, hurtT: 0, walk: 0,
+};
+
+let rng = mulberry32(SEED);
+const trees = [], rocks = [], bushes = [], grass = [], wolves = [];
+const fires = [], shelters = [], spikes = [];
+const parts = [];   // particles: {x,y,vx,vy,life,max,color,size}
+const floats = [];  // floating texts: {x,y,life,text,color}
+
+function scatter(n, margin, minGap, list) {
+  let placed = 0, tries = 0;
+  while (placed < n && tries < n * 30) {
+    tries++;
+    const x = margin + rng() * (WORLD_W - margin * 2);
+    const y = margin + rng() * (WORLD_H - margin * 2);
+    if (dist(x, y, player.x, player.y) < 190) continue;
+    let ok = true;
+    for (const o of list) if (dist(x, y, o.x, o.y) < minGap) { ok = false; break; }
+    if (!ok) continue;
+    list.push({ x, y });
+    placed++;
+  }
+}
+
+function buildWorld() {
+  rng = mulberry32(SEED);
+  trees.length = rocks.length = bushes.length = grass.length = 0;
+  wolves.length = fires.length = shelters.length = spikes.length = 0;
+  parts.length = floats.length = 0;
+  scatter(120, 60, 70, trees);
+  for (const t of trees) { t.kind = rng() < 0.55 ? 'pine' : 'oak'; t.hp = 3; t.sway = rng() * TAU; t.s = 0.85 + rng() * 0.4; }
+  scatter(46, 60, 80, rocks);
+  for (const r of rocks) { r.hp = 3; r.s = 0.8 + rng() * 0.5; r.rot = rng() * TAU; }
+  scatter(34, 60, 90, bushes);
+  for (const b of bushes) { b.berries = 3; b.s = 0.9 + rng() * 0.3; }
+  scatter(150, 40, 26, grass);
+  for (const g of grass) { g.s = 0.7 + rng() * 0.6; g.ph = rng() * TAU; }
+  // A still pond in the north-west, purely decorative.
+  state.pond = { x: 420, y: 330, rx: 190, ry: 120 };
+}
+
+// Pre-render the ground once: grass base, dirt patches, flowers, pond.
+const ground = document.createElement('canvas');
+ground.width = WORLD_W; ground.height = WORLD_H;
+function paintGround() {
+  const g = ground.getContext('2d');
+  const gr = mulberry32(SEED * 13 + 5);
+  g.fillStyle = '#4a6b35'; g.fillRect(0, 0, WORLD_W, WORLD_H);
+  for (let i = 0; i < 900; i++) {
+    const x = gr() * WORLD_W, y = gr() * WORLD_H, r = 14 + gr() * 46;
+    g.fillStyle = gr() < 0.5 ? 'rgba(90,130,60,0.35)' : 'rgba(52,88,40,0.35)';
+    g.beginPath(); g.ellipse(x, y, r, r * 0.6, gr() * TAU, 0, TAU); g.fill();
+  }
+  for (let i = 0; i < 260; i++) {  // dirt patches
+    const x = gr() * WORLD_W, y = gr() * WORLD_H, r = 8 + gr() * 22;
+    g.fillStyle = 'rgba(122,96,58,0.30)';
+    g.beginPath(); g.ellipse(x, y, r, r * 0.55, gr() * TAU, 0, TAU); g.fill();
+  }
+  for (let i = 0; i < 130; i++) {  // tiny wildflowers
+    const x = gr() * WORLD_W, y = gr() * WORLD_H;
+    g.fillStyle = ['#e8e36a', '#e89ac0', '#f2f2f2', '#c9a2e8'][Math.floor(gr() * 4)];
+    g.beginPath(); g.arc(x, y, 2.2, 0, TAU); g.fill();
+  }
+  // Pond with a sandy shore.
+  const p = state.pond;
+  g.fillStyle = '#b39b62'; g.beginPath(); g.ellipse(p.x, p.y, p.rx + 16, p.ry + 12, 0, 0, TAU); g.fill();
+  g.fillStyle = '#3f6d8e'; g.beginPath(); g.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, TAU); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.10)';
+  g.beginPath(); g.ellipse(p.x - 40, p.y - 26, p.rx * 0.45, p.ry * 0.28, -0.3, 0, TAU); g.fill();
+  // World edge: dark treeline border so the vale feels enclosed.
+  g.strokeStyle = 'rgba(20,34,16,0.9)'; g.lineWidth = 34;
+  g.strokeRect(0, 0, WORLD_W, WORLD_H);
+}
+
+// ---------------------------------------------------------------- time
+// Cycle: 0.00 dawn, 0.05–0.55 day, 0.55–0.65 dusk, 0.65–0.92 night, 0.92–1.00 dawn.
+function phaseOf(t) {
+  if (t < 0.05) return { name: 'Dawn', dark: 0.25 };
+  if (t < 0.55) return { name: 'Daytime', dark: 0.0 };
+  if (t < 0.65) return { name: 'Dusk — night is coming', dark: 0.30 };
+  if (t < 0.92) return { name: 'Night — wolves prowl', dark: 0.62 };
+  return { name: 'Dawn', dark: 0.25 };
+}
+function skyTint(t) {
+  if (t < 0.05 || t >= 0.92) return 'rgba(255,170,120,0.10)';   // dawn pink
+  if (t >= 0.55 && t < 0.65) return 'rgba(255,120,40,0.14)';    // dusk orange
+  if (t >= 0.65 && t < 0.92) return 'rgba(10,16,60,0.10)';      // night blue
+  return 'rgba(255,240,180,0.05)';                              // midday warmth
+}
+
+// ---------------------------------------------------------------- build
+const RECIPES = {
+  fire:    { name: 'Campfire', cost: { wood: 5, stone: 3 }, r: 26 },
+  shelter: { name: 'Shelter',  cost: { wood: 8, fiber: 4 }, r: 44 },
+  spikes:  { name: 'Spikes',   cost: { wood: 4, stone: 2 }, r: 30 },
+};
+let buildSel = null;   // 'fire' | 'shelter' | 'spikes' | null
+const mouse = { x: 0, y: 0, wx: 0, wy: 0 };
+
+function canAfford(kind) {
+  const c = RECIPES[kind].cost;
+  return Object.keys(c).every((k) => state.inv[k] >= c[k]);
+}
+function pay(kind) {
+  const c = RECIPES[kind].cost;
+  for (const k of Object.keys(c)) state.inv[k] -= c[k];
+}
+function spotFree(x, y, r) {
+  if (x < 50 || y < 50 || x > WORLD_W - 50 || y > WORLD_H - 50) return false;
+  for (const t of trees) if (dist(x, y, t.x, t.y) < r + 26) return false;
+  for (const r2 of rocks) if (dist(x, y, r2.x, r2.y) < r + 22) return false;
+  for (const f of fires) if (dist(x, y, f.x, f.y) < r + 40) return false;
+  for (const s of shelters) if (dist(x, y, s.x, s.y) < r + 60) return false;
+  for (const s of spikes) if (dist(x, y, s.x, s.y) < r + 40) return false;
+  if (dist(x, y, player.x, player.y) < r + 30) return false;
+  return true;
+}
+function tryBuild(kind, x, y) {
+  if (!canAfford(kind)) { toast('Not enough materials!'); sfx.denied(); return false; }
+  if (!spotFree(x, y, RECIPES[kind].r)) { toast('No room here — find clear ground.'); sfx.denied(); return false; }
+  pay(kind);
+  if (kind === 'fire') fires.push({ x, y, lit: true });
+  if (kind === 'shelter') shelters.push({ x, y });
+  if (kind === 'spikes') spikes.push({ x, y, hp: 40 });
+  state.built[kind === 'fire' ? 'fire' : kind === 'shelter' ? 'shelter' : 'spikes']++;
+  sfx.build();
+  burst(x, y, '#ffd76a', 14, 90);
+  toast(RECIPES[kind].name + ' built!');
+  updateInv();
+  return true;
+}
+
+// ---------------------------------------------------------------- fx
+function burst(x, y, color, n, speed) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * TAU, s = (0.3 + Math.random() * 0.7) * (speed || 70);
+    parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+      life: 0.5 + Math.random() * 0.4, max: 0.9, color, size: 2 + Math.random() * 3 });
+  }
+}
+function floatText(x, y, text, color) {
+  floats.push({ x, y, life: 1.1, text, color: color || '#ffe9a8' });
+}
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.style.opacity = '1';
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.style.opacity = '0'; }, 2200);
+}
+
+// ---------------------------------------------------------------- combat / gather
+const SWING_TIME = 0.28, SWING_RANGE = 86;
+function swingAt(wx, wy) {
+  if (player.swing > 0 || state.over) return;
+  player.swing = SWING_TIME;
+  player.swingAng = Math.atan2(wy - player.y, wx - player.x);
+  player.face = player.swingAng;
+  // Wolves first: nearest wolf within range of the click point.
+  let best = null, bd = 1e9;
+  for (const w of wolves) {
+    const d = dist(wx, wy, w.x, w.y);
+    if (d < 64 && d < bd) { best = w; bd = d; }
+  }
+  if (best) {
+    best.hp -= 30;
+    best.hurtT = 0.25;
+    best.x += Math.cos(player.swingAng) * 26; best.y += Math.sin(player.swingAng) * 26;
+    burst(best.x, best.y, '#ff5a4a', 10, 110);
+    sfx.chop();
+    if (best.hp <= 0) {
+      wolves.splice(wolves.indexOf(best), 1);
+      state.kills++;
+      state.inv.fiber += 1; state.gathered++;
+      floatText(best.x, best.y - 20, '+1 fiber (wolf pelt)', '#c9f2a8');
+      burst(best.x, best.y, '#9aa0a8', 18, 130);
+      sfx.wolfDie();
+      toast('Wolf driven off! +1 fiber');
+      updateInv();
+    }
+    return;
+  }
+  // Then resources near the click point.
+  const hit = nearestResource(wx, wy, 70);
+  if (hit) { gather(hit); return; }
+  // Whiff: just a whoosh.
+  noiseBurst(0.05, 0.05, 1200);
+}
+function nearestResource(wx, wy, maxD) {
+  let best = null, bd = maxD, kind = '';
+  for (const t of trees) { const d = dist(wx, wy, t.x, t.y); if (d < bd) { best = t; bd = d; kind = 'tree'; } }
+  for (const r of rocks) { const d = dist(wx, wy, r.x, r.y); if (d < bd) { best = r; bd = d; kind = 'rock'; } }
+  for (const b of bushes) { const d = dist(wx, wy, b.x, b.y); if (d < bd && b.berries > 0) { best = b; bd = d; kind = 'bush'; } }
+  for (const g of grass) { const d = dist(wx, wy, g.x, g.y); if (d < bd) { best = g; bd = d; kind = 'grass'; } }
+  return best ? { obj: best, kind } : null;
+}
+function gather(hit) {
+  const o = hit.obj;
+  if (hit.kind === 'tree') {
+    o.hp--; sfx.chop(); burst(o.x, o.y - 20, '#a9743c', 8, 80);
+    shakeTree(o);
+    if (o.hp <= 0) {
+      trees.splice(trees.indexOf(o), 1);
+      state.inv.wood += 2; state.gathered++;
+      floatText(o.x, o.y - 30, '+2 wood', '#e8c07a');
+      sfx.pickup(); updateInv();
+    }
+  } else if (hit.kind === 'rock') {
+    o.hp--; sfx.rock(); burst(o.x, o.y - 10, '#b8bcc2', 8, 80);
+    if (o.hp <= 0) {
+      rocks.splice(rocks.indexOf(o), 1);
+      state.inv.stone += 2; state.gathered++;
+      floatText(o.x, o.y - 20, '+2 stone', '#cfd4da');
+      sfx.pickup(); updateInv();
+    }
+  } else if (hit.kind === 'bush') {
+    o.berries--; sfx.pickup(); burst(o.x, o.y - 8, '#d94f6a', 8, 70);
+    state.inv.berry += 3; state.gathered++;
+    floatText(o.x, o.y - 20, '+3 berries', '#ff8fa8');
+    if (o.berries <= 0) setTimeout(() => { o.berries = 3; }, 45000); // bushes regrow
+    updateInv();
+  } else if (hit.kind === 'grass') {
+    grass.splice(grass.indexOf(o), 1);
+    state.inv.fiber += 1; state.gathered++;
+    floatText(o.x, o.y - 10, '+1 fiber', '#b8e986');
+    sfx.pickup(); updateInv();
+  }
+}
+function shakeTree(o) { o.shakeT = 0.25; }
+function eatBerry() {
+  if (state.inv.berry <= 0) { toast('No berries — gather from bushes!'); sfx.denied(); return; }
+  if (state.hunger >= 100 && state.hp >= 100) { toast('Already full and healthy.'); return; }
+  state.inv.berry--;
+  state.hunger = clamp(state.hunger + 14, 0, 100);
+  state.hp = clamp(state.hp + 4, 0, 100);
+  sfx.eat();
+  floatText(player.x, player.y - 34, '+14 hunger', '#ffb347');
+  updateInv();
+}
+
+// ---------------------------------------------------------------- wolves
+function spawnWolves(n) {
+  for (let i = 0; i < n; i++) {
+    const a = rng() * TAU, r = 420 + rng() * 260;
+    wolves.push({
+      x: clamp(player.x + Math.cos(a) * r, 60, WORLD_W - 60),
+      y: clamp(player.y + Math.sin(a) * r, 60, WORLD_H - 60),
+      hp: 60, speed: 118 + rng() * 26, bite: 0, hurtT: 0, walk: rng() * TAU,
+      flee: false,
+    });
+  }
+  if (n > 0) { sfx.howl(); toast('Wolves prowl tonight — stay near the fire!'); }
+}
+function nearFire(x, y, pad) {
+  for (const f of fires) if (dist(x, y, f.x, f.y) < 150 + (pad || 0)) return true;
+  return false;
+}
+function updateWolves(dt) {
+  for (let i = wolves.length - 1; i >= 0; i--) {
+    const w = wolves[i];
+    w.bite -= dt; w.hurtT -= dt; w.walk += dt * 9;
+    const d = dist(w.x, w.y, player.x, player.y);
+    const dawn = state.time >= 0.92 || state.time < 0.05;
+    if (dawn) w.flee = true;
+    if (w.flee) {  // run away at dawn
+      const a = Math.atan2(w.y - player.y, w.x - player.x);
+      w.x += Math.cos(a) * w.speed * 1.3 * dt;
+      w.y += Math.sin(a) * w.speed * 1.3 * dt;
+      if (dist(w.x, w.y, player.x, player.y) > 900) { wolves.splice(i, 1); continue; }
+      continue;
+    }
+    // Wolves will not step into firelight.
+    if (nearFire(w.x, w.y, 0) && d > 130) {
+      // Circle the fire at a wary distance.
+      const a = Math.atan2(w.y - player.y, w.x - player.x) + dt * 0.5;
+      const tx = player.x + Math.cos(a) * 170, ty = player.y + Math.sin(a) * 170;
+      w.x += (tx - w.x) * dt * 1.2; w.y += (ty - w.y) * dt * 1.2;
+      continue;
+    }
+    if (d > 34) {
+      const a = Math.atan2(player.y - w.y, player.x - w.x);
+      w.x += Math.cos(a) * w.speed * dt;
+      w.y += Math.sin(a) * w.speed * dt;
+    } else if (w.bite <= 0) {
+      w.bite = 1.1;
+      state.hp = clamp(state.hp - 8, 0, 100);
+      player.hurtT = 0.3; state.shake = 0.25;
+      player.x += Math.cos(Math.atan2(player.y - w.y, player.x - w.x)) * -18;
+      player.y += Math.sin(Math.atan2(player.y - w.y, player.x - w.x)) * -18;
+      sfx.hurt();
+      burst(player.x, player.y, '#ff5a4a', 10, 120);
+      if (state.hp <= 0) gameOver();
+    }
+    // Wolves chew through spike walls blocking them.
+    for (const s of spikes) {
+      if (dist(w.x, w.y, s.x, s.y) < 44 && w.bite <= 0) {
+        w.bite = 1.4; s.hp -= 12;
+        burst(s.x, s.y, '#c9a06a', 6, 70);
+        if (s.hp <= 0) { spikes.splice(spikes.indexOf(s), 1); toast('A spike wall was smashed!'); }
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- update
+const keys = {};
+function update(dt) {
+  if (state.over || !state.started || state.frozen) return;
+  // Time of day.
+  const prev = state.time;
+  state.time += dt / DAY_LEN;
+  if (state.time >= 1) { state.time -= 1; state.day++; }
+  const wasNight = prev >= 0.65 && prev < 0.92, isNight = state.time >= 0.65 && state.time < 0.92;
+  if (!wasNight && isNight) { sfx.night(); spawnWolves(2 + Math.min(3, state.day)); }
+  if (wasNight && !isNight && state.time >= 0.92) {
+    state.nights++;
+    if (state.nights >= 3 && !state.won) {
+      state.won = true;
+      toast('You survived 3 nights — the vale is yours!');
+    } else {
+      toast('Dawn breaks — you survived night ' + state.nights + '!');
+    }
+    sfx.dawn();
+  }
+  // Movement.
+  let mx = 0, my = 0;
+  if (keys['KeyW'] || keys['ArrowUp']) my -= 1;
+  if (keys['KeyS'] || keys['ArrowDown']) my += 1;
+  if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
+  if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
+  player.moving = (mx !== 0 || my !== 0);
+  if (player.moving) {
+    const len = Math.hypot(mx, my);
+    const sp = player.speed * (nearFire(player.x, player.y, 0) ? 1 : 1);
+    player.x = clamp(player.x + (mx / len) * sp * dt, 24, WORLD_W - 24);
+    player.y = clamp(player.y + (my / len) * sp * dt, 24, WORLD_H - 24);
+    player.face = Math.atan2(my, mx);
+    player.walk += dt * 11;
+  }
+  player.swing = Math.max(0, player.swing - dt);
+  player.hurtT = Math.max(0, player.hurtT - dt);
+  state.shake = Math.max(0, state.shake - dt);
+  // Hunger drains; starving drains health.
+  state.hunger = clamp(state.hunger - dt * 0.32, 0, 100);
+  if (state.hunger <= 0) {
+    state.hp = clamp(state.hp - dt * 1.6, 0, 100);
+    if (state.hp <= 0) gameOver();
+  }
+  // Warmth heals: campfire light, or inside a shelter.
+  let heal = 0;
+  if (nearFire(player.x, player.y, 0)) heal = Math.max(heal, 0.9);
+  for (const s of shelters) if (dist(player.x, player.y, s.x, s.y) < 70) heal = Math.max(heal, 1.6);
+  if (heal > 0 && state.hp < 100) state.hp = clamp(state.hp + heal * dt, 0, 100);
+  // Campfire crackle.
+  if (fires.length && Math.random() < dt * 2.2 && nearFire(player.x, player.y, 120)) sfx.fire();
+  updateWolves(dt);
+  // Particles and floating text.
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 60 * dt;
+    if (p.life <= 0) parts.splice(i, 1);
+  }
+  for (let i = floats.length - 1; i >= 0; i--) {
+    const f = floats[i];
+    f.life -= dt; f.y -= 26 * dt;
+    if (f.life <= 0) floats.splice(i, 1);
+  }
+  updateHud();
+}
+function gameOver() {
+  state.over = true;
+  const ov = document.getElementById('overlay');
+  ov.innerHTML = '<h1 style="color:#ff6b5e">THE VALE CLAIMS YOU</h1>' +
+    '<h2>You survived ' + state.day + ' day' + (state.day === 1 ? '' : 's') +
+    ' · ' + state.nights + ' night' + (state.nights === 1 ? '' : 's') +
+    ' · ' + state.kills + ' wolf' + (state.kills === 1 ? '' : 'ves') + ' driven off</h2>' +
+    '<p>Gather more, build sooner, and never let your hunger empty.</p>' +
+    '<div class="go">PRESS R TO TRY AGAIN</div>';
+  ov.classList.remove('hidden');
+  sfx.night();
+}
+function restart() {
+  state.hp = 100; state.hunger = 100; state.day = 1; state.time = 0.06;
+  state.over = false; state.won = false; state.kills = 0; state.nights = 0; state.gathered = 0;
+  state.inv = { wood: 0, stone: 0, berry: 0, fiber: 0 };
+  state.built = { fire: 0, shelter: 0, spikes: 0 };
+  player.x = WORLD_W / 2; player.y = WORLD_H / 2; player.swing = 0;
+  buildWorld(); paintGround();
+  document.getElementById('overlay').classList.add('hidden');
+  state.started = true;
+  updateInv(); updateHud();
+  toast('A new dawn in the vale — gather before dark!');
+}
+
+// ---------------------------------------------------------------- render
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const lightCanvas = document.createElement('canvas');
+const lightCtx = lightCanvas.getContext('2d');
+let VW = 1280, VH = 720;
+function resize() {
+  VW = window.innerWidth; VH = window.innerHeight;
+  canvas.width = VW; canvas.height = VH;
+  lightCanvas.width = VW; lightCanvas.height = VH;
+}
+window.addEventListener('resize', resize);
+resize();
+
+const cam = { x: 0, y: 0 };
+function updateCam() {
+  cam.x = clamp(player.x - VW / 2, 0, WORLD_W - VW);
+  cam.y = clamp(player.y - VH / 2, 0, WORLD_H - VH);
+  if (WORLD_W < VW) cam.x = (WORLD_W - VW) / 2;
+  if (WORLD_H < VH) cam.y = (WORLD_H - VH) / 2;
+}
+
+function drawTree(t, timeMs) {
+  const x = t.x - cam.x, y = t.y - cam.y;
+  const sway = t.shakeT > 0 ? Math.sin(timeMs / 40) * 3 * t.shakeT * 4 : Math.sin(timeMs / 1400 + t.sway) * 1.5;
+  ctx.save(); ctx.translate(x + sway, y); ctx.scale(t.s, t.s);
+  ctx.fillStyle = '#5d3f1e';
+  ctx.fillRect(-4, -6, 8, 22);                       // trunk
+  if (t.kind === 'pine') {
+    ctx.fillStyle = '#2c5226';
+    for (let i = 0; i < 3; i++) {
+      const w = 34 - i * 9, yy = -8 - i * 16;
+      ctx.beginPath(); ctx.moveTo(0, yy - 20); ctx.lineTo(-w / 2, yy + 6); ctx.lineTo(w / 2, yy + 6);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = '#3a6b30';
+    ctx.beginPath(); ctx.moveTo(0, -62); ctx.lineTo(-10, -42); ctx.lineTo(10, -42); ctx.closePath(); ctx.fill();
+  } else {
+    ctx.fillStyle = '#3f6b2a';
+    ctx.beginPath(); ctx.arc(-12, -22, 16, 0, TAU); ctx.arc(12, -24, 18, 0, TAU);
+    ctx.arc(0, -36, 18, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#557f35';
+    ctx.beginPath(); ctx.arc(-8, -28, 10, 0, TAU); ctx.arc(10, -30, 9, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#7a9b3a';
+    ctx.beginPath(); ctx.arc(-14, -30, 3, 0, TAU); ctx.arc(8, -38, 3, 0, TAU); ctx.arc(16, -22, 2.5, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawRock(r) {
+  const x = r.x - cam.x, y = r.y - cam.y;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(r.rot); ctx.scale(r.s, r.s);
+  ctx.fillStyle = '#8b8f96';
+  ctx.beginPath(); ctx.moveTo(-16, 8); ctx.lineTo(-12, -10); ctx.lineTo(2, -16);
+  ctx.lineTo(16, -6); ctx.lineTo(14, 10); ctx.lineTo(-4, 14); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#a9adb4';
+  ctx.beginPath(); ctx.moveTo(-10, -8); ctx.lineTo(0, -13); ctx.lineTo(10, -6); ctx.lineTo(2, 0); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+function drawBush(b) {
+  const x = b.x - cam.x, y = b.y - cam.y;
+  ctx.save(); ctx.translate(x, y); ctx.scale(b.s, b.s);
+  ctx.fillStyle = '#2f6b2a';
+  ctx.beginPath(); ctx.arc(-10, 0, 12, 0, TAU); ctx.arc(10, -2, 13, 0, TAU); ctx.arc(0, -10, 13, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#4a8a3a';
+  ctx.beginPath(); ctx.arc(-6, -6, 7, 0, TAU); ctx.arc(8, -8, 6, 0, TAU); ctx.fill();
+  if (b.berries > 0) {
+    ctx.fillStyle = '#e83a5e';
+    for (let i = 0; i < b.berries; i++) {
+      const a = -0.6 + i * 0.6;
+      ctx.beginPath(); ctx.arc(Math.cos(a) * 11, -8 + Math.sin(a) * 6, 3.4, 0, TAU); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+function drawGrassTuft(g, timeMs) {
+  const x = g.x - cam.x, y = g.y - cam.y;
+  const bend = Math.sin(timeMs / 900 + g.ph) * 2;
+  ctx.save(); ctx.translate(x, y); ctx.scale(g.s, g.s);
+  ctx.strokeStyle = '#6f9a44'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  for (let i = -1; i <= 1; i++) {
+    ctx.beginPath(); ctx.moveTo(i * 4, 0);
+    ctx.quadraticCurveTo(i * 4 + bend, -8, i * 6 + bend * 1.6, -13 - Math.abs(i)); ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawFire(f, timeMs) {
+  const x = f.x - cam.x, y = f.y - cam.y;
+  const fl = 1 + Math.sin(timeMs / 90) * 0.12 + Math.sin(timeMs / 47) * 0.08;
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = '#7a7d84';   // stone ring
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * TAU;
+    ctx.beginPath(); ctx.arc(Math.cos(a) * 22, Math.sin(a) * 16, 6, 0, TAU); ctx.fill();
+  }
+  ctx.fillStyle = '#4a3220';
+  ctx.fillRect(-14, -2, 28, 6);
+  ctx.fillRect(-10, -8, 20, 5);
+  ctx.fillStyle = '#ff7b24';   // flame
+  ctx.beginPath(); ctx.moveTo(0, -34 * fl); ctx.quadraticCurveTo(12, -14, 8, 0);
+  ctx.quadraticCurveTo(0, -6, -8, 0); ctx.quadraticCurveTo(-12, -14, 0, -34 * fl); ctx.fill();
+  ctx.fillStyle = '#ffd76a';
+  ctx.beginPath(); ctx.moveTo(0, -22 * fl); ctx.quadraticCurveTo(7, -8, 4, 0);
+  ctx.quadraticCurveTo(0, -4, -4, 0); ctx.quadraticCurveTo(-7, -8, 0, -22 * fl); ctx.fill();
+  ctx.restore();
+}
+function drawShelter(s) {
+  const x = s.x - cam.x, y = s.y - cam.y;
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath(); ctx.ellipse(0, 12, 46, 12, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#6b4a26';   // lean-to frame
+  ctx.beginPath(); ctx.moveTo(-40, 14); ctx.lineTo(-34, -26); ctx.lineTo(34, -26); ctx.lineTo(40, 14); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#8a6a3a';
+  ctx.beginPath(); ctx.moveTo(-40, 14); ctx.lineTo(-34, -26); ctx.lineTo(-14, -26); ctx.lineTo(-20, 14); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#4a5d2a';   // leaf thatch
+  for (let i = 0; i < 5; i++) {
+    ctx.beginPath(); ctx.ellipse(-24 + i * 12, -18 + (i % 2) * 8, 11, 6, -0.4, 0, TAU); ctx.fill();
+  }
+  ctx.fillStyle = '#2c1f10';
+  ctx.fillRect(-16, -2, 32, 16);  // dark doorway
+  ctx.fillStyle = '#ffd76a';
+  ctx.fillRect(-13, 2, 26, 2);
+  ctx.restore();
+}
+function drawSpikes(s) {
+  const x = s.x - cam.x, y = s.y - cam.y;
+  ctx.save(); ctx.translate(x, y);
+  ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  for (let i = -1; i <= 1; i++) {
+    ctx.beginPath(); ctx.moveTo(i * 16 - 6, 12); ctx.lineTo(i * 16, -16); ctx.lineTo(i * 16 + 6, 12); ctx.stroke();
+    ctx.fillStyle = '#c9a06a';
+    ctx.beginPath(); ctx.moveTo(i * 16, -22); ctx.lineTo(i * 16 - 4, -12); ctx.lineTo(i * 16 + 4, -12); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawWolf(w, timeMs) {
+  const x = w.x - cam.x, y = w.y - cam.y;
+  const bob = Math.sin(w.walk) * 2;
+  const dir = (player.x >= w.x) ? 1 : -1;
+  ctx.save(); ctx.translate(x, y + bob * 0.3); ctx.scale(dir, 1);
+  ctx.fillStyle = w.hurtT > 0 ? '#c9c9c9' : '#6f757e';  // body
+  ctx.beginPath(); ctx.ellipse(0, 0, 24, 12, 0, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-20, -4 + bob * 0.5, 10, 7, 0.5, 0, TAU); ctx.fill(); // tail
+  ctx.fillStyle = '#5d636d';  // legs
+  const lp = Math.sin(w.walk) * 4;
+  ctx.fillRect(-14, 8, 5, 10 + lp * 0.4); ctx.fillRect(8, 8, 5, 10 - lp * 0.4);
+  ctx.fillStyle = w.hurtT > 0 ? '#c9c9c9' : '#7d838d';  // head
+  ctx.beginPath(); ctx.arc(20, -8, 11, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(14, -16); ctx.lineTo(17, -26); ctx.lineTo(21, -16); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(24, -17); ctx.lineTo(27, -27); ctx.lineTo(30, -16); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#4a4f58';  // snout
+  ctx.beginPath(); ctx.ellipse(30, -5, 7, 5, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#ff3b30';  // glowing eyes
+  ctx.beginPath(); ctx.arc(22, -11, 2.2, 0, TAU); ctx.fill();
+  ctx.restore();
+  if (w.hp < 60) {  // hp bar
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(x - 18, y - 34, 36, 5);
+    ctx.fillStyle = '#ff5a4a'; ctx.fillRect(x - 18, y - 34, 36 * (w.hp / 60), 5);
+  }
+}
+function drawPlayer(timeMs) {
+  const x = player.x - cam.x, y = player.y - cam.y;
+  const bob = player.moving ? Math.sin(player.walk) * 2 : Math.sin(timeMs / 600) * 1;
+  ctx.save(); ctx.translate(x, y + bob * 0.3);
+  if (player.hurtT > 0 && Math.floor(timeMs / 80) % 2 === 0) ctx.globalAlpha = 0.45;
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath(); ctx.ellipse(0, 14, 14, 5, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#3d5a34';  // cloak
+  ctx.beginPath(); ctx.moveTo(0, -22); ctx.quadraticCurveTo(15, -6, 13, 13);
+  ctx.quadraticCurveTo(0, 18, -13, 13); ctx.quadraticCurveTo(-15, -6, 0, -22); ctx.fill();
+  ctx.fillStyle = '#2c4426';
+  ctx.beginPath(); ctx.moveTo(-13, 13); ctx.lineTo(-7, -2); ctx.lineTo(7, -2); ctx.lineTo(13, 13); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#e8c39a';  // face
+  ctx.beginPath(); ctx.arc(0, -16, 8, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#3d5a34';  // hood
+  ctx.beginPath(); ctx.arc(0, -18, 10, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-10, -18); ctx.lineTo(-13, -6); ctx.lineTo(-6, -12); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(10, -18); ctx.lineTo(13, -6); ctx.lineTo(6, -12); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#1c1c1c';  // eyes
+  ctx.fillRect(-4, -17, 2, 2); ctx.fillRect(2, -17, 2, 2);
+  // Axe, raised while swinging.
+  const swingA = player.swing > 0 ? (1 - player.swing / SWING_TIME) * 1.9 - 0.9 : 0.35;
+  const armA = player.swing > 0 ? player.swingAng : player.face;
+  ctx.save(); ctx.rotate(armA + swingA * 0.9);
+  ctx.translate(16, 0); ctx.rotate(swingA);
+  ctx.strokeStyle = '#6b4a26'; ctx.lineWidth = 3.5;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(14, 0); ctx.stroke();
+  ctx.fillStyle = '#b8bcc2';
+  ctx.beginPath(); ctx.moveTo(14, -7); ctx.lineTo(22, 0); ctx.lineTo(14, 7); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.restore();
+  // Name tag so the character reads clearly in screenshots.
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(x - 26, y - 52, 52, 14);
+  ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 10px Verdana, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('ASH', x, y - 42);
+}
+
+function drawBuildGhost() {
+  if (!buildSel) return;
+  const r = RECIPES[buildSel];
+  const ok = canAfford(buildSel) && spotFree(mouse.wx, mouse.wy, r.r);
+  ctx.save(); ctx.globalAlpha = 0.75;
+  ctx.strokeStyle = ok ? '#7dff8a' : '#ff5a4a'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(mouse.wx - cam.x, mouse.wy - cam.y, r.r, 0, TAU); ctx.stroke();
+  ctx.fillStyle = ok ? 'rgba(125,255,138,0.25)' : 'rgba(255,90,74,0.25)';
+  ctx.fill();
+  ctx.fillStyle = ok ? '#c9f2c9' : '#ffc9c4';
+  ctx.font = 'bold 12px Verdana, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(r.name + ' — click to place (Esc to cancel)', mouse.wx - cam.x, mouse.wy - cam.y - r.r - 10);
+  ctx.restore();
+}
+
+function render(timeMs) {
+  updateCam();
+  const shX = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 24 : 0;
+  const shY = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 24 : 0;
+  ctx.save(); ctx.translate(shX, shY);
+  ctx.drawImage(ground, -cam.x, -cam.y);
+  const ph = phaseOf(state.time);
+  // Ground-level entities, roughly sorted by y so nearer things overlap.
+  const drawables = [];
+  for (const t of trees) drawables.push({ y: t.y, f: () => drawTree(t, timeMs) });
+  for (const r of rocks) drawables.push({ y: r.y, f: () => drawRock(r) });
+  for (const b of bushes) drawables.push({ y: b.y, f: () => drawBush(b) });
+  for (const g of grass) drawables.push({ y: g.y, f: () => drawGrassTuft(g, timeMs) });
+  for (const s of spikes) drawables.push({ y: s.y, f: () => drawSpikes(s) });
+  for (const s of shelters) drawables.push({ y: s.y, f: () => drawShelter(s) });
+  for (const f of fires) drawables.push({ y: f.y, f: () => drawFire(f, timeMs) });
+  for (const w of wolves) drawables.push({ y: w.y, f: () => drawWolf(w, timeMs) });
+  drawables.push({ y: player.y, f: () => drawPlayer(timeMs) });
+  drawables.sort((a, b) => a.y - b.y);
+  for (const d of drawables) d.f();
+  // Particles and floating text.
+  for (const p of parts) {
+    ctx.globalAlpha = clamp(p.life / p.max, 0, 1);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - cam.x - p.size / 2, p.y - cam.y - p.size / 2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+  ctx.font = 'bold 13px Verdana, sans-serif'; ctx.textAlign = 'center';
+  for (const f of floats) {
+    ctx.globalAlpha = clamp(f.life, 0, 1);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x - cam.x, f.y - cam.y);
+  }
+  ctx.globalAlpha = 1;
+  drawBuildGhost();
+  // Day/night lighting: tint the sky, then darkness with light holes.
+  ctx.fillStyle = skyTint(state.time);
+  ctx.fillRect(0, 0, VW, VH);
+  if (ph.dark > 0.02) {
+    lightCtx.clearRect(0, 0, VW, VH);
+    lightCtx.fillStyle = 'rgba(4,7,22,' + ph.dark.toFixed(2) + ')';
+    lightCtx.fillRect(0, 0, VW, VH);
+    lightCtx.globalCompositeOperation = 'destination-out';
+    const holes = [{ x: player.x, y: player.y, r: 150 }];
+    for (const f of fires) holes.push({ x: f.x, y: f.y, r: 190 + Math.sin(timeMs / 130) * 12 });
+    for (const s of shelters) holes.push({ x: s.x, y: s.y, r: 90 });
+    for (const h of holes) {
+      const g2 = lightCtx.createRadialGradient(h.x - cam.x, h.y - cam.y, 10, h.x - cam.x, h.y - cam.y, h.r);
+      g2.addColorStop(0, 'rgba(0,0,0,0.95)');
+      g2.addColorStop(1, 'rgba(0,0,0,0)');
+      lightCtx.fillStyle = g2;
+      lightCtx.beginPath(); lightCtx.arc(h.x - cam.x, h.y - cam.y, h.r, 0, TAU); lightCtx.fill();
+    }
+    lightCtx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(lightCanvas, 0, 0);
+  }
+  ctx.restore();
+  // Night banner across the top, under the clock, while wolves are out.
+  if (ph.name.startsWith('Night') && wolves.length > 0) {
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(VW / 2 - 150, 66, 300, 26);
+    ctx.fillStyle = '#ff9a8a'; ctx.font = 'bold 13px Verdana, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('🐺 ' + wolves.length + ' wolf' + (wolves.length === 1 ? '' : 'ves') + ' prowling — stay in the firelight!', VW / 2, 84);
+  }
+  if (state.won) {
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(VW / 2 - 190, 100, 380, 26);
+    ctx.fillStyle = '#ffd76a'; ctx.font = 'bold 14px Verdana, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('★ You survived 3 nights — the vale is yours! ★', VW / 2, 118);
+  }
+}
+
+// ---------------------------------------------------------------- HUD
+function updateInv() {
+  for (const k of ['wood', 'stone', 'berry', 'fiber']) {
+    document.getElementById('ct-' + k).textContent = state.inv[k];
+  }
+  document.getElementById('slot-berry').classList.toggle('hot', state.inv.berry > 0 && state.hunger < 55);
+}
+function updateHud() {
+  document.getElementById('hp-fill').style.width = state.hp + '%';
+  document.getElementById('hp-num').textContent = Math.ceil(state.hp);
+  document.getElementById('hunger-fill').style.width = state.hunger + '%';
+  document.getElementById('hunger-num').textContent = Math.ceil(state.hunger);
+  const ph = phaseOf(state.time);
+  document.getElementById('day-label').textContent = 'DAY ' + state.day;
+  document.getElementById('phase-label').textContent = ph.name +
+    (state.time >= 0.65 && state.time < 0.92 ? ' · Night ' + state.nights + ' of 3' : '');
+  let warm = '';
+  if (nearFire(player.x, player.y, 0)) warm = '🔥 Warm by the fire — healing';
+  else for (const s of shelters) if (dist(player.x, player.y, s.x, s.y) < 70) warm = '⛺ Sheltered — healing';
+  document.getElementById('warm-label').textContent = warm;
+  const th = document.getElementById('threat');
+  if (wolves.length > 0) th.innerHTML = '<b>⚠ ' + wolves.length + ' WOLF' + (wolves.length === 1 ? '' : 'VES') + ' NEARBY</b><br>Built: 🔥' + state.built.fire + ' ⛺' + state.built.shelter + ' 🗡' + state.built.spikes;
+  else th.innerHTML = 'Built: 🔥' + state.built.fire + ' ⛺' + state.built.shelter + ' 🗡' + state.built.spikes +
+    '<br>Gathered: ' + state.gathered + ' · Wolves driven off: ' + state.kills;
+}
+
+// ---------------------------------------------------------------- input
+window.addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  keys[e.code] = true;
+  if (e.code === 'KeyQ') eatBerry();
+  if (e.code === 'Digit1') { buildSel = buildSel === 'fire' ? null : 'fire'; }
+  if (e.code === 'Digit2') { buildSel = buildSel === 'shelter' ? null : 'shelter'; }
+  if (e.code === 'Digit3') { buildSel = buildSel === 'spikes' ? null : 'spikes'; }
+  if (e.code === 'Escape') buildSel = null;
+  if (e.code === 'KeyR' && state.over) restart();
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+canvas.addEventListener('mousemove', (e) => {
+  mouse.x = e.clientX; mouse.y = e.clientY;
+  mouse.wx = e.clientX + cam.x; mouse.wy = e.clientY + cam.y;
+});
+canvas.addEventListener('mousedown', (e) => {
+  audio();  // unlock audio on first gesture
+  if (!state.started || state.over) return;
+  const wx = e.clientX + cam.x, wy = e.clientY + cam.y;
+  if (buildSel) { tryBuild(buildSel, wx, wy); buildSel = null; return; }
+  swingAt(wx, wy);
+});
+document.getElementById('overlay').addEventListener('click', () => {
+  audio();
+  if (state.over) return;
+  state.started = true;
+  document.getElementById('overlay').classList.add('hidden');
+  toast('Gather wood, stone and berries before dark!');
+});
+document.getElementById('slot-berry').addEventListener('click', eatBerry);
+
+// ---------------------------------------------------------------- shots
+// ?shot=day|dusk|night|dawn stages a fixed, deterministic scene for the
+// screenshots: time of day, a campfire + shelter + spikes already built,
+// a stocked inventory, and wolves in view. The simulation is frozen so
+// every capture is identical. This is the game's own code, not a mock.
+function stageShot(kind) {
+  const times = { day: 0.25, dusk: 0.60, night: 0.78, dawn: 0.95 };
+  state.time = times[kind] ?? 0.25;
+  state.started = true; state.frozen = true;
+  document.getElementById('overlay').classList.add('hidden');
+  player.x = WORLD_W / 2; player.y = WORLD_H / 2;
+  state.inv = { wood: 14, stone: 9, berry: 6, fiber: 5 };
+  state.gathered = 23; state.kills = 1;
+  fires.push({ x: player.x + 95, y: player.y + 55, lit: true });
+  shelters.push({ x: player.x - 150, y: player.y - 70 });
+  spikes.push({ x: player.x + 30, y: player.y - 130, hp: 40 });
+  state.built = { fire: 1, shelter: 1, spikes: 1 };
+  const offsets = kind === 'night'
+    ? [[300, 90], [-260, 130], [180, -190]]
+    : [[310, 80], [-280, 120]];
+  for (const [dx, dy] of offsets) {
+    wolves.push({ x: player.x + dx, y: player.y + dy, hp: 60, speed: 120,
+      bite: 0, hurtT: 0, walk: 1.2, flee: false });
+  }
+  updateInv(); updateHud();
+}
+
+// ---------------------------------------------------------------- boot
+buildWorld();
+paintGround();
+if (SHOT) stageShot(SHOT);
+updateInv(); updateHud();
+
+// Debug/testing handle (harmless in normal play).
+window.__cinder = { state, player, wolves, trees, fires, shelters, spikes, spawnWolves, gather, eatBerry, swingAt };
+
+let last = performance.now(), frames = 0;
+function loop(now) {
+  const dt = clamp((now - last) / 1000, 0, 0.05);
+  last = now;
+  const t = state.frozen ? 1234 : now;   // frozen scenes render deterministically
+  update(dt);
+  render(t);
+  frames++;
+  if (SHOT && frames === 3) window.__shotReady = true;
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
